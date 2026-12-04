@@ -68,7 +68,7 @@ void Process_Frame() {
 				return;
 			}
 
-			snprintf((char*) output_str, sizeof(output_str), "%u;%.1f;%.4f",
+			snprintf((char*) output_str, sizeof(output_str), "%u;%.3f;%.4f",
 					index_mode1, amplitude, period);
 			Record_Add(1, 1, output_str);
 			free_record_buf[index_mode1 - 1].index = index_mode1;
@@ -207,17 +207,17 @@ void AI_Report_Record(const Record_t *rec, uint8_t func_low) {
     switch (func_low) {
     case AI_FUNC_FREE: // 序号,振幅,摆盘周期
         ai_data_len = snprintf((char*) &ai_msg[5], sizeof(ai_msg) - 6,
-                "%u,%.1f,%.4f", (unsigned int) rec->index, rec->amplitude,
+                "%u,%.3f,%.4f", (unsigned int) rec->index, rec->amplitude,
                 rec->period);
         break;
     case AI_FUNC_DAMPED: // 序号,振幅,摆盘周期,阻尼档位
         ai_data_len = snprintf((char*) &ai_msg[5], sizeof(ai_msg) - 6,
-                "%u,%.1f,%.4f,%u", (unsigned int) rec->index, rec->amplitude,
+                "%u,%.3f,%.4f,%u", (unsigned int) rec->index, rec->amplitude,
                 rec->period, (unsigned int) rec->damping);
         break;
     case AI_FUNC_FORCED: // 序号,振幅,摆盘周期,阻尼档位,驱动周期,相位差1,相位差2
         ai_data_len = snprintf((char*) &ai_msg[5], sizeof(ai_msg) - 6,
-                "%u,%.1f,%.4f,%u,%.4f,%.1f,%.1f", (unsigned int) rec->index,
+                "%u,%.3f,%.4f,%u,%.4f,%.1f,%.1f", (unsigned int) rec->index,
                 rec->amplitude, rec->period, (unsigned int) rec->damping,
                 rec->drive_period, rec->phase_diff1, rec->phase_diff2);
         break;

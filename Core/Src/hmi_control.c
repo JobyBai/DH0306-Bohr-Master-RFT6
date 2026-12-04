@@ -183,9 +183,9 @@ uint8_t current_screen_id = 0;
  *  \param screen_id 当前屏幕ID
  */
 void NotifyScreen(uint16_t screen_id) {
-	if(screen_id == 0x000E){
+	if(screen_id == 0x000E || screen_id == 0x0000){// 调试页和首页的时候需要更新current_screen
 		current_screen = screen_id;
-	}
+	};
 }
 
 /*!
@@ -559,8 +559,8 @@ void NotifyButton(uint16_t screen_id, uint16_t control_id, uint8_t state) {
 					return;
 				}
 				snprintf((char*) output_str, sizeof(output_str),
-						"%u;%.1f;%.4f;%.4f;%.1f;%.1f", index_mode3, amplitude,
-						motor_cycle, period, phase_diff1, phase_diff2);
+						"%u;%.3f;%.4f;%.3f;%.1f;%.1f", index_mode3,
+						motor_cycle, period,amplitude, phase_diff1, phase_diff2);
 				Record_Add(5, 1, output_str);
 				SetTextInt32(3, 0x0A, index_mode3, 0, 1);
 				forced_record_buf[index_mode3 - 1].index = index_mode3;
@@ -1344,10 +1344,10 @@ void FilterData(uint8_t target_damping) {
 		Record_Clear(5, 1);
 		for (uint32_t i = 0; i < index_mode3 - 1; i++) {
 			snprintf((char*) output_str, sizeof(output_str),
-					"%lu;%.1f;%.4f;%.4f;%.1f;%.1f", forced_record_buf[i].index,
-					forced_record_buf[i].amplitude,
+					"%lu;%.3f;%.4f;%.3f;%.1f;%.1f", forced_record_buf[i].index,
 					forced_record_buf[i].drive_period,
 					forced_record_buf[i].period,
+					forced_record_buf[i].amplitude,
 					forced_record_buf[i].phase_diff1,
 					forced_record_buf[i].phase_diff2);
 			Record_Add(5, 1, output_str);
@@ -1367,10 +1367,10 @@ void FilterData(uint8_t target_damping) {
 	Record_Clear(5, 1);
 	for (uint32_t i = 0; i < index_filtered; i++) {
 		snprintf((char*) output_str, sizeof(output_str),
-				"%lu;%.1f;%.4f;%.4f;%.1f;%.1f", filtered_record_buf[i].index,
-				filtered_record_buf[i].amplitude,
+				"%lu;%.3f;%.4f;%.3f;%.1f;%.1f", filtered_record_buf[i].index,
 				filtered_record_buf[i].drive_period,
 				filtered_record_buf[i].period,
+				filtered_record_buf[i].amplitude,
 				filtered_record_buf[i].phase_diff1,
 				filtered_record_buf[i].phase_diff2);
 		Record_Add(5, 1, output_str);
@@ -1399,7 +1399,7 @@ void FilterByDampedNum(uint8_t num) {
         for (uint32_t i = 0; i < index_mode2 - 1; i++) {
             if (damped_record_buf[i].damping == num) {
                 local_index++;
-                snprintf((char *)output_str, sizeof(output_str), "%lu;%.1f;%.4f",
+                snprintf((char *)output_str, sizeof(output_str), "%lu;%.3f;%.4f",
                          local_index, damped_record_buf[i].amplitude, damped_record_buf[i].period);
                 Record_Add(2, 1, output_str);
             }
@@ -1419,7 +1419,7 @@ void FilterByDampedNum(uint8_t num) {
         for (uint32_t i = last_index_mode2 - 1; i < index_mode2 - 1; i++) {
             if (damped_record_buf[i].damping == num) {
                 local_index++;
-                snprintf((char *)output_str, sizeof(output_str), "%lu;%.1f;%.4f",
+                snprintf((char *)output_str, sizeof(output_str), "%lu;%.3f;%.4f",
                          local_index, damped_record_buf[i].amplitude, damped_record_buf[i].period);
                 Record_Add(2, 1, output_str);  // 只追加，不clear
             }

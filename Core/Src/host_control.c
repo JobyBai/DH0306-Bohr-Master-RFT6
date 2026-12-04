@@ -243,7 +243,7 @@ void host_data_deal(uint8_t *data, uint16_t len) {
 
         // 数据部分：设备编号\r\n设备型号\r\n设备名称\r\n固件版本
         ai_data_len = snprintf((char*) &ai_msg[5], sizeof(ai_msg) - 6,
-                "%.*s\r\nMP009\r\nDH-MP009\r\nV1.0.0",
+                "%.*s\r\nMP009P\r\nDH-MP009P\r\nV1.0.0",
                 (int) id_len, (char*) device_id);
 
         if (ai_data_len < 0) {
