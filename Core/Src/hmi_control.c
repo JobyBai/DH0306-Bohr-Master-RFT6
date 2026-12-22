@@ -58,11 +58,6 @@ uint8_t motor_open_msg[6] = { 0xAA, 0x14, 0x00, 0x00, 0x00, 0x55 };  // 电机�
 uint8_t motor_close_msg[6] = { 0xAA, 0x15, 0x00, 0x00, 0x00, 0x55 }; // 电机关闭
 uint8_t jog_msg[6] = { 0xAA, 0x1A, 0x00, 0x00, 0x00, 0x55 };         // 点动
 
-//AI网关指令
-uint8_t ai_free_osc_clear_msg[7] = { 0xEE, 0xBE, 0x02, 0xF3, 0x01, 0x01, 0xA3 }; // 清除自由振荡数据表
-uint8_t ai_damped_osc_clear_msg[7] = { 0xEE, 0xBE, 0x02, 0xF3, 0x01, 0x02, 0xA4 }; // 清除阻尼振荡数据表
-uint8_t ai_forced_osc_clear_msg[7] = { 0xEE, 0xBE, 0x02, 0xF3, 0x01, 0x03, 0xA5 }; // 清除受迫振荡数据表
-
 // 阻尼1系数
 uint16_t damping1 = 1;
 // 阻尼2系数
@@ -337,8 +332,7 @@ void NotifyButton(uint16_t screen_id, uint16_t control_id, uint8_t state) {
 				index_mode1 = 1;
 				memset(free_record_buf, 0, sizeof(free_record_buf));
 				Record_Clear(1, 1);
-				// AI网关指令，发送清除自由振荡数据表指令
-				HAL_UART_Transmit_DMA(&huart1, ai_free_osc_clear_msg, 7);
+				AI_Queue_Clear_Report(AI_CLEAR_FREE, 0);
 			}
 			break;
 
@@ -427,8 +421,7 @@ void NotifyButton(uint16_t screen_id, uint16_t control_id, uint8_t state) {
 				// 主动刷新一次表格（此时当前档位应该已经没有数据了）
 				FilterByDampedNum(damping_num);
 
-				// AI网关指令，发送清除阻尼振荡数据表指令
-				HAL_UART_Transmit_DMA(&huart1, ai_damped_osc_clear_msg, 7);
+				AI_Queue_Clear_Report(AI_CLEAR_DAMPED, damping_num);
 			}
 			break;
 
@@ -559,7 +552,7 @@ void NotifyButton(uint16_t screen_id, uint16_t control_id, uint8_t state) {
 					return;
 				}
 				snprintf((char*) output_str, sizeof(output_str),
-						"%u;%.3f;%.4f;%.3f;%.1f;%.1f", index_mode3,
+						"%u;%.3f;%.4f;%.1f;%.1f;%.1f", index_mode3,
 						motor_cycle, period,amplitude, phase_diff1, phase_diff2);
 				Record_Add(5, 1, output_str);
 				SetTextInt32(3, 0x0A, index_mode3, 0, 1);
@@ -650,18 +643,34 @@ void NotifyButton(uint16_t screen_id, uint16_t control_id, uint8_t state) {
 				SetTextInt32(3, 0x0A, index_mode3 - 1, 0, 1); // 显示实际记录数
 			}
 			break;
-		case 0x03:// 清空
+		case 0x03: // 清空当前筛选范围
 			if (state == 0x01) {
-				line_flag = -1;
-				index_mode3 = 1; // 重置回初始值1，而不是0
-				index_filtered = 0;
-				memset(forced_record_buf, 0, sizeof(forced_record_buf));
+				uint8_t target_damping = filter_damping_num;
+				uint16_t remaining = 0;
+				if (target_damping == 0) {
+					memset(forced_record_buf, 0, sizeof(forced_record_buf));
+				} else {
+					uint16_t count = index_mode3 - 1;
+					for (uint16_t i = 0; i < count; i++) {
+						if (forced_record_buf[i].damping == target_damping) {
+							continue;
+						}
+						if (remaining != i) {
+							forced_record_buf[remaining] = forced_record_buf[i];
+							forced_record_buf[remaining].index = remaining + 1;
+						}
+						remaining++;
+					}
+					memset(&forced_record_buf[remaining], 0,
+							(count - remaining) * sizeof(forced_record_buf[0]));
+				}
+				index_mode3 = remaining + 1;
 				memset(filtered_record_buf, 0, sizeof(filtered_record_buf));
-				Record_Clear(5, 1);
-				SetTextInt32(3, 0x0A, 0, 0, 1); // 显示记录数为0
+				FilterData(target_damping);
+				SetTextInt32(3, 0x0A, remaining, 0, 1); // 显示实际记录数
 
-				// AI网关指令，发送清除受迫振荡数据表指令
-				HAL_UART_Transmit_DMA(&huart1, ai_forced_osc_clear_msg, 7);
+				// 向ai网关发送清除指令
+				AI_Queue_Clear_Report(AI_CLEAR_FORCED, target_damping);
 			}
 			break;
 		case 0x04:
@@ -1232,6 +1241,7 @@ void touch_hmi_task_callback(void) {
 			{
 		ProcessMessage((PCTRL_MSG) cmd_buffer, size);
 	}
+	AI_Send_Clear_Reports();
 	if (hmi_updata_flag) {
 		hmi_updata_flag = 0;
 		UpdateUI();
@@ -1344,7 +1354,7 @@ void FilterData(uint8_t target_damping) {
 		Record_Clear(5, 1);
 		for (uint32_t i = 0; i < index_mode3 - 1; i++) {
 			snprintf((char*) output_str, sizeof(output_str),
-					"%lu;%.3f;%.4f;%.3f;%.1f;%.1f", forced_record_buf[i].index,
+					"%lu;%.3f;%.4f;%.1f;%.1f;%.1f", forced_record_buf[i].index,
 					forced_record_buf[i].drive_period,
 					forced_record_buf[i].period,
 					forced_record_buf[i].amplitude,
@@ -1367,7 +1377,7 @@ void FilterData(uint8_t target_damping) {
 	Record_Clear(5, 1);
 	for (uint32_t i = 0; i < index_filtered; i++) {
 		snprintf((char*) output_str, sizeof(output_str),
-				"%lu;%.3f;%.4f;%.3f;%.1f;%.1f", filtered_record_buf[i].index,
+				"%lu;%.3f;%.4f;%.1f;%.1f;%.1f", filtered_record_buf[i].index,
 				filtered_record_buf[i].drive_period,
 				filtered_record_buf[i].period,
 				filtered_record_buf[i].amplitude,
@@ -1399,7 +1409,7 @@ void FilterByDampedNum(uint8_t num) {
         for (uint32_t i = 0; i < index_mode2 - 1; i++) {
             if (damped_record_buf[i].damping == num) {
                 local_index++;
-                snprintf((char *)output_str, sizeof(output_str), "%lu;%.3f;%.4f",
+                snprintf((char *)output_str, sizeof(output_str), "%lu;%.1f;%.4f",
                          local_index, damped_record_buf[i].amplitude, damped_record_buf[i].period);
                 Record_Add(2, 1, output_str);
             }
@@ -1419,7 +1429,7 @@ void FilterByDampedNum(uint8_t num) {
         for (uint32_t i = last_index_mode2 - 1; i < index_mode2 - 1; i++) {
             if (damped_record_buf[i].damping == num) {
                 local_index++;
-                snprintf((char *)output_str, sizeof(output_str), "%lu;%.3f;%.4f",
+                snprintf((char *)output_str, sizeof(output_str), "%lu;%.1f;%.4f",
                          local_index, damped_record_buf[i].amplitude, damped_record_buf[i].period);
                 Record_Add(2, 1, output_str);  // 只追加，不clear
             }

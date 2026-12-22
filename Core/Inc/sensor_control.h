@@ -75,14 +75,21 @@ extern ADC_Encoder_t adc_encoder_buf[ADC_ENCODER_BUF_SIZE]; // ADC值与编码�
 extern uint16_t adc_encoder_index;                          // 环形队列写指针
 
 /* ───── AI网关上报协议 ───── */
-// 帧格式：帧头(2B EE BE) + 功能码(2B 02 Fx) + 数据长度(1B N) + 数据(NB, ASCII逗号分割) + 校验和(1B)
+// 帧格式：帧头(2B EE BE) + 功能码(2B 02 Fx) + 数据长度(1B N) + 数据(NB) + 校验和(1B)
 #define AI_FRAME_HDR0     0xEE   // 帧头1
 #define AI_FRAME_HDR1     0xBE   // 帧头2
 #define AI_FUNC_HIGH      0x02   // 功能码高字节
 #define AI_FUNC_FREE      0xF0   // 功能码低字节：自由振荡
 #define AI_FUNC_DAMPED    0xF1   // 功能码低字节：阻尼振荡
 #define AI_FUNC_FORCED    0xF2   // 功能码低字节：受迫振荡
+#define AI_FUNC_CLEAR     0xF3   // 功能码低字节：清空数据
 #define AI_MSG_BUF_SIZE   64     // 单帧发送缓冲区大小（含帧头与校验和）
+
+typedef enum {
+    AI_CLEAR_FREE = 0x01,
+    AI_CLEAR_DAMPED = 0x02,
+    AI_CLEAR_FORCED = 0x03
+} AI_ClearType_t;
 
 /* ───── 接口函数 ───── */
 // ... existing code ...
@@ -90,6 +97,8 @@ void Control_Init(void);
 void Control_CanRxCallback(uint32_t ID, uint8_t *buf, uint8_t len);
 void Process_Frame(void);
 void AI_Report_Record(const Record_t *rec, uint8_t func_low); // 向AI网关上报一条测量记录
+void AI_Queue_Clear_Report(AI_ClearType_t type, uint8_t damping);
+void AI_Send_Clear_Reports(void);
 
 
 

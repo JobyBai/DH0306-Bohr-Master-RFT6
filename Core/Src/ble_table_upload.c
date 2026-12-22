@@ -258,7 +258,7 @@ static uint16_t build_payload(uint8_t *payload, int row_idx)
 
         /* 列2: amplitude */
         pos = append_byte(payload, pos, SEP); pos = append_byte(payload, pos, '2'); pos = append_byte(payload, pos, SEP);
-        snprintf(tmp, sizeof(tmp), "%.4f", (double)r->amplitude);
+        snprintf(tmp, sizeof(tmp), "%.1f", (double)r->amplitude);
         pos = append_str(payload, pos, tmp);
 
         /* 列3: period */
@@ -268,7 +268,7 @@ static uint16_t build_payload(uint8_t *payload, int row_idx)
 
         /* 列4: drive_period */
         pos = append_byte(payload, pos, SEP); pos = append_byte(payload, pos, '4'); pos = append_byte(payload, pos, SEP);
-        snprintf(tmp, sizeof(tmp), "%.4f", (double)r->drive_period);
+        snprintf(tmp, sizeof(tmp), "%.3f", (double)r->drive_period);
         pos = append_str(payload, pos, tmp);
 
         // /* 列5: damping */
@@ -278,12 +278,12 @@ static uint16_t build_payload(uint8_t *payload, int row_idx)
 
         /* 列5: phase_diff1 */
         pos = append_byte(payload, pos, SEP); pos = append_byte(payload, pos, '5'); pos = append_byte(payload, pos, SEP);
-        snprintf(tmp, sizeof(tmp), "%.4f", (double)r->phase_diff1);
+        snprintf(tmp, sizeof(tmp), "%.1f", (double)r->phase_diff1);
         pos = append_str(payload, pos, tmp);
 
         /* 列6: phase_diff2 */
         pos = append_byte(payload, pos, SEP); pos = append_byte(payload, pos, '6'); pos = append_byte(payload, pos, SEP);
-        snprintf(tmp, sizeof(tmp), "%.4f", (double)r->phase_diff2);
+        snprintf(tmp, sizeof(tmp), "%.1f", (double)r->phase_diff2);
         pos = append_str(payload, pos, tmp);
     }
 

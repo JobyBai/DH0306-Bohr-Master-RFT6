@@ -57,7 +57,7 @@ void Process_Frame() {
 	if (page_flag == 1) {
 		// 实时展示
 		SetTextFloat(0x01, 0x07, period, 4, 1);
-		SetTextFloat(0x01, 0x06, amplitude, 3, 1);
+		SetTextFloat(0x01, 0x06, amplitude, 1, 1);
 
 		// 表格展示，并保存
 		if (measure_flag == 1) {
@@ -68,7 +68,7 @@ void Process_Frame() {
 				return;
 			}
 
-			snprintf((char*) output_str, sizeof(output_str), "%u;%.3f;%.4f",
+			snprintf((char*) output_str, sizeof(output_str), "%u;%.1f;%.4f",
 					index_mode1, amplitude, period);
 			Record_Add(1, 1, output_str);
 			free_record_buf[index_mode1 - 1].index = index_mode1;
@@ -86,7 +86,7 @@ void Process_Frame() {
 
 		// 实时展示
 		SetTextFloat(0x02, 0x09, period, 4, 1);
-		SetTextFloat(0x02, 0x0A, amplitude, 3, 1);
+		SetTextFloat(0x02, 0x0A, amplitude, 1, 1);
 		// 表格展示，并保存
 		if (measure_flag == 2) {
 			if (index_mode2 > 150) {
@@ -111,7 +111,7 @@ void Process_Frame() {
 		}
 	} else if (page_flag == 3) { // 当电机不转动的时候，也会显示周期和幅值
 		SetTextFloat(0x03, 0x0C, period, 4, 1);
-		SetTextFloat(0x03, 0x0D, amplitude, 3, 1);
+		SetTextFloat(0x03, 0x0D, amplitude, 1, 1);
 		SetTextFloat(0x03, 0x0E, phase_diff1, 1, 1);
 		SetTextFloat(0x03, 0x0F, phase_diff2, 1, 1);
 	}
@@ -176,6 +176,64 @@ void Control_CanRxCallback(uint32_t ID, uint8_t *buf, uint8_t len) {
 
 
 /* ───── AI网关数据上报 ───── */
+// 02 F3 的档位 0 表示清除全部档位，自由振荡用 0 占位。
+static const uint8_t ai_clear_targets[][2] = {
+    { AI_CLEAR_FREE, 0 },
+    { AI_CLEAR_DAMPED, 0 },
+    { AI_CLEAR_DAMPED, 1 },
+    { AI_CLEAR_DAMPED, 2 },
+    { AI_CLEAR_DAMPED, 3 },
+    { AI_CLEAR_FORCED, 0 },
+    { AI_CLEAR_FORCED, 1 },
+    { AI_CLEAR_FORCED, 2 },
+    { AI_CLEAR_FORCED, 3 }
+};
+
+enum {
+    AI_CLEAR_TARGET_COUNT = sizeof(ai_clear_targets) / sizeof(ai_clear_targets[0]),
+    AI_CLEAR_FRAME_SIZE = 8
+};
+
+// 每一位对应一个待发送的清除目标，重复清除同一目标可合并。
+static uint16_t ai_clear_pending;
+
+void AI_Queue_Clear_Report(AI_ClearType_t type, uint8_t damping) {
+    for (uint8_t i = 0; i < AI_CLEAR_TARGET_COUNT; i++) {
+        if (ai_clear_targets[i][0] == type && ai_clear_targets[i][1] == damping) {
+            ai_clear_pending |= 1U << i;
+            return;
+        }
+    }
+}
+
+void AI_Send_Clear_Reports(void) {
+    static uint8_t frames[AI_CLEAR_TARGET_COUNT * AI_CLEAR_FRAME_SIZE];
+    uint16_t length = 0;
+
+    if (ai_clear_pending == 0 || huart1.gState != HAL_UART_STATE_READY)
+        return;
+
+    // 串口空闲后通过一次 DMA 发送所有待处理的清除帧。
+    for (uint8_t i = 0; i < AI_CLEAR_TARGET_COUNT; i++) {
+        if ((ai_clear_pending & (1U << i)) == 0)
+            continue;
+
+        uint8_t *frame = &frames[length];
+        frame[0] = AI_FRAME_HDR0;
+        frame[1] = AI_FRAME_HDR1;
+        frame[2] = AI_FUNC_HIGH;
+        frame[3] = AI_FUNC_CLEAR;
+        frame[4] = sizeof(ai_clear_targets[i]);
+        frame[5] = ai_clear_targets[i][0];
+        frame[6] = ai_clear_targets[i][1];
+        frame[7] = sum_low_8bits(frame, AI_CLEAR_FRAME_SIZE - 1);
+        length += AI_CLEAR_FRAME_SIZE;
+    }
+
+    if (HAL_UART_Transmit_DMA(&huart1, frames, length) == HAL_OK)
+        ai_clear_pending = 0;
+}
+
 /**
  * @brief  按统一协议向AI网关上报一条测量记录
  *         帧格式：帧头(EE BE) + 功能码(02 Fx) + 数据长度(1B N) + 数据(NB) + 校验和(1B)
@@ -195,8 +253,8 @@ void AI_Report_Record(const Record_t *rec, uint8_t func_low) {
     if (rec == NULL)
         return;
 
-    if (huart1.gState != HAL_UART_STATE_READY)
-        return; // 上一次DMA尚未发完，丢弃本帧，避免覆写正在发送的缓冲区
+    if (ai_clear_pending != 0 || huart1.gState != HAL_UART_STATE_READY)
+        return; // 清除帧优先上报，DMA忙时保留正在发送的缓冲区
 
     ai_msg[0] = AI_FRAME_HDR0; // 帧头1
     ai_msg[1] = AI_FRAME_HDR1; // 帧头2
@@ -207,17 +265,17 @@ void AI_Report_Record(const Record_t *rec, uint8_t func_low) {
     switch (func_low) {
     case AI_FUNC_FREE: // 序号,振幅,摆盘周期
         ai_data_len = snprintf((char*) &ai_msg[5], sizeof(ai_msg) - 6,
-                "%u,%.3f,%.4f", (unsigned int) rec->index, rec->amplitude,
+                "%u,%.1f,%.4f", (unsigned int) rec->index, rec->amplitude,
                 rec->period);
         break;
     case AI_FUNC_DAMPED: // 序号,振幅,摆盘周期,阻尼档位
         ai_data_len = snprintf((char*) &ai_msg[5], sizeof(ai_msg) - 6,
-                "%u,%.3f,%.4f,%u", (unsigned int) rec->index, rec->amplitude,
+                "%u,%.1f,%.4f,%u", (unsigned int) rec->index, rec->amplitude,
                 rec->period, (unsigned int) rec->damping);
         break;
     case AI_FUNC_FORCED: // 序号,振幅,摆盘周期,阻尼档位,驱动周期,相位差1,相位差2
         ai_data_len = snprintf((char*) &ai_msg[5], sizeof(ai_msg) - 6,
-                "%u,%.3f,%.4f,%u,%.4f,%.1f,%.1f", (unsigned int) rec->index,
+                "%u,%.1f,%.4f,%u,%.3f,%.1f,%.1f", (unsigned int) rec->index,
                 rec->amplitude, rec->period, (unsigned int) rec->damping,
                 rec->drive_period, rec->phase_diff1, rec->phase_diff2);
         break;
